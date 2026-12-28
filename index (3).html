@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Neuro Run</title>
+<meta name="claude:search" content="A neon three-lane endless runner with maths questions. Swipe or use arrow keys to steer a running character through the gate with the correct answer. Speed and difficulty rise as you go.">
+<style>
+:root{box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0);color-scheme:dark}
+html{scroll-behavior:smooth}body{margin:0;background:#0a0820;color:#eeeaff;font:17px/1.6 system-ui,sans-serif}
+#game{position:fixed;inset:0;background:#0a0820;z-index:2}#game[hidden]{display:none}
+#exit{position:absolute;bottom:14px;left:14px;padding:8px 16px}
+.hero{min-height:88vh;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:24px;background:linear-gradient(#090720,#4b1a78 70%,#ff3dbb 71%,#100c30 72%,#0a0820)}
+h1{font-size:clamp(52px,14vw,120px);line-height:.95;margin:0 0 16px;color:#2ff3ff;text-shadow:0 0 24px #2ff3ff}
+button{font:800 18px system-ui;padding:14px 34px;border:0;border-radius:40px;background:#2ff3ff;color:#0a0820;cursor:pointer}
+section.info{max-width:760px;margin:auto;padding:36px 22px}h2{color:#ff7bd0;margin:0 0 8px}a{color:#2ff3ff}
+canvas{display:block;width:100%;height:100%;max-width:520px;margin:auto;touch-action:none}
+</style></head><body>
+<header class="hero"><h1>NEURO<br>RUN</h1><p>Run through neon worlds. Solve it before you reach the gate.</p><button id="play">Play now</button><p><a href="#how">How it works</a></p></header>
+<main>
+<section class="info" id="how"><h2>How to play</h2><p>Three gates rush towards your runner, each with an answer. Swipe left or right, or use the arrow keys, to reach the correct one. Swipe up to jump low walls and down to slide under high bars. You have 3 lives. Answer in a row for up to 5 times the points.</p></section>
+<section class="info"><h2>Three worlds</h2><p><b>Neon City</b> is where you start. <b>Sunset Desert</b> follows after 5 gates, then <b>Crystal Forest</b> after 10. Then the journey loops, faster each time.</p></section>
+<section class="info"><h2>What you practise</h2><p>Quick addition and multiplication, number patterns, simple algebra and everyday cyber safety: phishing, passwords, updates and safe browsing.</p></section>
+<section class="info"><h2>Stay safe online</h2><p>Use a different long password for each account. Turn on two-factor authentication. Never share an OTP. Check the web address before you sign in.</p></section>
+<section class="info"><h2>About</h2><p>A browser game by Bhavesh P. It collects no personal data. Your best score stays on your device.</p></section>
+</main>
+<div id="game" hidden><canvas id="c" aria-label="Game. Swipe or use arrow keys to choose a lane."></canvas><button id="exit">Exit</button></div>
+<script>
+const c=document.getElementById('c'),g=c.getContext('2d'),R=Math.random,rnd=(a,b)=>a+Math.floor(R()*(b-a+1));
+let W,H,state='start',q,opts,z,lane=1,x=1,score=0,lives=3,streak=0,done=0,t=0,flash=0,ok=true,msg='',last=0,best=0,ac;
+try{best=+localStorage.getItem('nr-best')||0}catch(e){}
+function size(){const d=devicePixelRatio||1;W=c.clientWidth;H=c.clientHeight;c.width=W*d;c.height=H*d;g.setTransform(d,0,0,d,0,0)}
+addEventListener('resize',size);size();
+const game=document.getElementById('game');
+document.getElementById('play').onclick=()=>{game.hidden=false;document.body.style.overflow='hidden';state='start';size()};
+document.getElementById('exit').onclick=()=>{game.hidden=true;document.body.style.overflow='';state='start'};
+function beep(f,d){try{const o=ac.createOscillator(),v=ac.createGain();o.frequency.value=f;v.gain.setValueAtTime(.08,ac.currentTime);v.gain.exponentialRampToValueAtTime(.001,ac.currentTime+d);o.connect(v).connect(ac.destination);o.start();o.stop(ac.currentTime+d)}catch(e){}}
+const level=()=>1+Math.floor(done/5);
+const CY=[
+['A message asks for your OTP. You should','Refuse','Share','Reply','Real services never ask you to send an OTP.'],
+['Strongest password?','T9#river!Moon','123456','password','Long and unpredictable beats common.'],
+['Which is the real site?','example.com','examp1e.com','exarnple.com','Lookalike letters are a phishing trick.'],
+['2FA adds a second','Check','Screen','Email ad','It protects you if a password leaks.'],
+['Software update arrives. You should','Install','Ignore','Delete app','Updates fix security holes.'],
+['Unknown USB drive found. You should','Hand it in','Plug it in','Share it','It could carry malware.'],
+['HTTPS means the connection is','Encrypted','Always safe','Offline','A scam site can use HTTPS too.']];
+let tip='',hint='';
+let jump=0,duck=0,ob='',obDone=false,step=0,wait=0;
+const TUT=[['left','Swipe left or press ←'],['right','Swipe right or press →'],['up','Swipe up or press ↑ to jump'],['down','Swipe down or press ↓ to slide']];
+const ZONES=[['Neon City','#090720','#4b1a78','#100c30','#2ff3ff'],['Sunset Desert','#3b1250','#ff7a45','#3a1a24','#ffd166'],['Crystal Forest','#031c2c','#11705f','#061a1c','#7dffb0']];
+const zone=()=>ZONES[Math.floor(done/5)%3];
+function ask(){
+ ob=R()<.5?'up':'down';obDone=false;
+ if(done%3==2){const k=CY[rnd(0,CY.length-1)];q=k[0];tip=k[4];opts=[1,2,3].map(i=>({v:k[i],right:i==1})).sort(()=>R()-.5);z=0;return}
+ tip='';
+ const L=level(),a=rnd(3,9+L*4),b=rnd(2,9+L*3),m=rnd(2,9);let ans;
+ const k=L<5?L:rnd(1,4);
+ if(k==1){q=`${a} + ${b}`;ans=a+b}
+ else if(k==2){q=`${a} × ${m}`;ans=a*m}
+ else if(k==3){q=`${a}, ${a+m}, ${a+2*m}, ?`;ans=a+3*m}
+ else{q=`${m}x + ${b} = ${m*a+b},  x = ?`;ans=a}
+ const s=new Set([ans]);while(s.size<3){const v=ans+(R()<.5?-1:1)*rnd(1,6);if(v>=0)s.add(v)}
+ opts=[...s].sort(()=>R()-.5).map(v=>({v,right:v===ans}));z=0;
+}
+function start(){jump=duck=0;tip=hint=msg='';score=0;lives=3;streak=0;done=0;lane=x=1;flash=0;state='run';ask()}
+function tap(){try{ac=ac||new AudioContext();ac.resume()}catch(e){}if(state=='start'){state='tut';step=0;wait=0;lane=x=1;jump=duck=0;return true}if(state=='over'){start();return true}}
+function act(a){
+ if(state!='run'&&state!='tut')return;
+ if(state=='tut'&&(wait>0||a!=TUT[step][0]))return;
+ if(a=='left'||a=='right')lane=Math.max(0,Math.min(2,lane+(a=='left'?-1:1)));
+ if(a=='up'){jump=.8;duck=0}if(a=='down'){duck=.8;jump=0}
+ if(state=='tut'){wait=.9;beep(660,.15)}
+}
+let sp=null;
+c.onpointerdown=e=>{sp=tap()?null:[e.clientX,e.clientY]};
+c.onpointermove=e=>{if(!sp)return;const dx=e.clientX-sp[0],dy=e.clientY-sp[1];if(Math.max(Math.abs(dx),Math.abs(dy))<30)return;act(Math.abs(dx)>Math.abs(dy)?(dx>0?'right':'left'):(dy>0?'down':'up'));sp=null};
+onpointerup=onpointercancel=()=>sp=null;
+onkeydown=e=>{if(game.hidden)return;if(e.key==' '||e.key.startsWith('Arrow'))e.preventDefault();if(e.key==' '||e.key=='Enter')tap();if(e.key.startsWith('Arrow'))act(e.key.slice(5).toLowerCase())};
+function crash(){streak=0;lives--;ok=false;flash=1;hint='';msg=ob=='up'?'Jump over the low wall':'Slide under the high bar';beep(130,.4);if(!lives)over()}
+function over(){state='over';if(score>best){best=score;try{localStorage.setItem('nr-best',best)}catch(e){}}}
+function judge(){
+ ok=opts[lane].right;done++;flash=1;hint=tip;
+ if(ok){streak++;score+=10*Math.min(streak,5);msg=streak>1?`Correct! x${Math.min(streak,5)}`:'Correct!';beep(880,.2)}
+ else{streak=0;lives--;msg=`Answer: ${opts.find(o=>o.right).v}`;beep(130,.4)}
+ if(!lives)over();else ask();
+}
+/* road position: p 0 = horizon, 1 = player */
+const horizon=()=>H*.28,py=p=>horizon()+(H*.82-horizon())*p,pw=p=>W*(.12+.84*p),px=(l,p)=>W/2+(l-1)*pw(p)/3;
+function line(pts,col,w){g.strokeStyle=g.shadowColor=col;g.lineWidth=w;g.lineCap=g.lineJoin='round';g.beginPath();pts.forEach((p,i)=>i?g.lineTo(...p):g.moveTo(...p));g.stroke()}
+function txt(s,X,Y,size,col='#fff'){g.fillStyle=col;g.font=`800 ${size}px system-ui`;g.textAlign='center';g.fillText(s,X,Y,W-24)}
+function runner(X,Y){
+ const s=Math.sin(t*11),h=Math.min(H*.17,120),u=h/10,bob=Math.abs(Math.cos(t*11))*u*.6,hip=Y-4*u-bob,neck=hip-3.6*u;
+ g.shadowBlur=14;
+ for(const[d,col]of[[-1,'#a35bff'],[1,'#2ff3ff']]){
+  const k=s*d;
+  line([[X,hip],[X+d*u*.9,hip+2*u-Math.max(0,k)*u],[X+d*u*1.1,Y-Math.max(0,k)*2.2*u]],col,u*.9);
+  line([[X,neck+u*.5],[X+d*u*1.7,neck+2*u],[X+d*u*(2-k*.4),neck+(2-k*1.6)*u]],col,u*.7);
+ }
+ line([[X,hip],[X,neck]],'#ff3dbb',u*1.6);
+ g.fillStyle=g.shadowColor='#ffe0c2';g.beginPath();g.arc(X,neck-1.6*u,u*1.15,0,7);g.fill();g.shadowBlur=0;
+}
+function draw(){
+ const hz=horizon(),[name,c1,c2,c3,neon]=zone();g.shadowBlur=0;
+ const sky=g.createLinearGradient(0,0,0,H);sky.addColorStop(0,c1);sky.addColorStop(.28,c2);sky.addColorStop(.281,c3);sky.addColorStop(1,'#05040f');g.fillStyle=sky;g.fillRect(0,0,W,H);
+ g.fillStyle='#fff';for(let i=0;i<50;i++)g.fillRect(i*97%W,i*53%(hz*.8),i%3?1:2,i%3?1:2);
+ g.fillStyle=g.shadowColor=neon;g.shadowBlur=30;g.beginPath();g.arc(W*.8,hz*.6,22,0,7);g.fill();g.shadowBlur=0;
+ const kind=Math.floor(done/5)%3;
+ for(let i=0;i<12;i++){const X=i*W/11,h=20+i*47%65;g.fillStyle=c3;g.beginPath();
+  if(kind==0)g.rect(X-18,hz-h,32,h);else{g.moveTo(X-40,hz);g.lineTo(X,hz-h*(kind==1?.6:1));g.lineTo(X+40,hz)}g.fill()}
+ g.shadowBlur=10;
+ for(let i=0;i<=3;i++)line([[px(i-.5,0),hz],[px(i-.5,1.3),py(1.3)]],i%3?'#5b4bd6':'#2ff3ff',2);
+ for(let i=0;i<10;i++){const p=((i/10+t*.5)%1)**2*1.3;line([[px(-.5,p),py(p)],[px(2.5,p),py(p)]],'#3a2a85',1)}
+ for(let i=0;i<14;i++){const p=((Math.floor(i/2)/7+t*.35)%1)**2*1.5,side=i%2?1:-1,X=W/2+side*(pw(p)/2+10+p*30),Y=py(p),h=20+p*150,w=4+p*30;
+  g.fillStyle=g.shadowColor=neon;g.shadowBlur=8;
+  if(kind==0){g.fillStyle='#1c1450';g.fillRect(X-w/2,Y-h,w,h);g.fillStyle=neon;for(let k=1;k<5;k++)g.fillRect(X-w/4,Y-h*k/5,w/2,2+p*3)}
+  else if(kind==1){g.fillStyle='#2f8f5b';g.fillRect(X-w/6,Y-h*.7,w/3,h*.7);g.fillRect(X-w/2,Y-h*.5,w,w/4)}
+  else{g.beginPath();g.moveTo(X,Y-h);g.lineTo(X+w/2,Y-h*.4);g.lineTo(X,Y);g.lineTo(X-w/2,Y-h*.4);g.fill()}}
+ if(state=='run'){
+  const p=z*z,w=pw(p)/3-6,h=w*.65,a=Math.min(1,.35+z);g.globalAlpha=a;
+  opts.forEach((o,i)=>{const X=px(i,p),Y=py(p)-h;g.fillStyle='#1d1760';g.fillRect(X-w/2,Y,w,h);g.strokeStyle=g.shadowColor='#ff3dbb';g.lineWidth=2;g.strokeRect(X-w/2,Y,w,h);g.fillStyle='#fff';g.font=`800 ${Math.max(9,Math.min(h*.45,w*.2))}px system-ui`;g.textAlign='center';g.fillText(o.v,X,Y+h*.62,w-6)});
+  g.globalAlpha=1;
+ }
+ if(state=='run'&&!obDone){const p=(z*2)**2,w=pw(p),Y=py(p),h=Math.min(H*.17,120)*Math.min(1,p);g.fillStyle=g.shadowColor='#ffb02e';g.shadowBlur=12;
+  if(ob=='up')g.fillRect(W/2-w/2,Y-h*.3,w,h*.3);else{g.fillRect(W/2-w/2,Y-h*1.15,w,h*.35);g.fillRect(W/2-w/2,Y-h,5,h);g.fillRect(W/2+w/2-5,Y-h,5,h)}
+  txt(ob=='up'?'↑ JUMP':'↓ SLIDE',W/2,Y-h*(ob=='up'?.45:1.3),Math.max(9,18*p),'#ffb02e')}
+ const lift=jump>0?Math.sin(Math.PI*(1-jump/.8))*H*.13:0;
+ g.save();g.translate(px(x,1),py(1)-lift);if(duck>0)g.scale(1.15,.5);runner(0,0);g.restore();
+ if(flash>0){g.globalAlpha=flash*.3;g.fillStyle=ok?'#38ff9c':'#ff2d55';g.fillRect(0,0,W,H);g.globalAlpha=1;txt(msg,W/2,H*.5,26)}
+ if(state=='tut'){txt(`Practice ${step+1} of 4`,W/2,H*.12,18);txt(wait>0?'Nice!':TUT[step][1],W/2,H*.2,22,'#2ff3ff')}
+ else if(state=='run'){txt(`Score ${score}   Level ${level()}   ${'❤'.repeat(lives)}`,W/2,28,16);txt(name,W/2,50,13);const words=q.split(' ');let line1='',rows=[];g.font='800 26px system-ui';for(const v of words){if(g.measureText(line1+v).width>W-40&&line1){rows.push(line1);line1=''}line1+=v+' '}rows.push(line1);rows.forEach((r,i)=>txt(r,W/2,H*.13+i*30,26,'#2ff3ff'))
+  if(flash>-2&&msg&&hint)txt(hint,W/2,H*.93,14,'#ffd166')}
+ else{g.fillStyle='#070518dd';g.fillRect(0,0,W,H);txt('NEURO RUN',W/2,H*.3,44,'#2ff3ff');txt(state=='over'?`Score ${score}   Best ${best}`:'Think fast. Pick your lane.',W/2,H*.4,20);txt('Choose the right gate. Jump and slide.',W/2,H*.52,16);txt(state=='over'?'Tap to run again':'Tap to start the tutorial',W/2,H*.64,24,'#ff3dbb')}
+}
+document.onvisibilitychange=()=>last=0;
+function loop(now){if(game.hidden){last=now;requestAnimationFrame(loop);return}
+ const dt=Math.min(.05,Math.max(0,now-last)/1000);last=now;
+ t+=dt;flash-=dt*1.4;x+=(lane-x)*Math.min(1,dt*14);jump-=dt;duck-=dt;
+ if(state=='tut'&&wait>0&&(wait-=dt)<=0){if(++step==TUT.length)start()}
+ if(state=='run'){z+=dt/Math.max(3,6-level()*.3);
+  if(!obDone&&z>=.5){obDone=true;if(!(ob=='up'?jump>0:duck>0))crash()}
+  if(state=='run'&&z>=1)judge()}
+ draw();requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script></body></html>
